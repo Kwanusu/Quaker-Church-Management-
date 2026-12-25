@@ -8,7 +8,7 @@ import unittest.mock
 from pathlib import Path
 
 from asgiref.sync import async_to_sync
-from channels.testing import WebsocketCommunicator
+from meeting.socket_testing import AuthenticatedSocket
 from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
@@ -122,7 +122,7 @@ class StudioRelayTests(TransactionTestCase):
                                              start_time='2026-10-25T07:00:00Z', end_time='2026-10-25T09:00:00Z')
 
     def connect(self, user):
-        return WebsocketCommunicator(application, f'/ws/stream/{self.church.slug}/?token={AccessToken.for_user(user)}',
+        return AuthenticatedSocket(application, f'/ws/stream/{self.church.slug}/', AccessToken.for_user(user),
                                      headers=[(b'origin', b'http://localhost:5173')])
 
     async def next_status(self, comm, want, timeout=15):

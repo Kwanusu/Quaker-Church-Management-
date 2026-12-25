@@ -150,11 +150,14 @@ DELETE /api/v1/schedules/:id/         # Delete schedule (Clerk only)
 
 ### Connection
 ```
-WS /ws/chat/<room_name>/?token=<access_token>
+WS /ws/chat/<church>/<room>/
 ```
 
 **Auth**:
-- Browsers can't set headers on WebSockets, so pass the JWT access token as `?token=`
+- Send {"action":"authenticate","access":"<access JWT>"} as the first frame within 5 seconds over WSS.
+  Wait for {"type":"authenticated"} before using chat or studio. On {"type":"renew"}, refresh
+  the access token and repeat the authentication frame for the same account. URLs and cookies
+  are not accepted for socket authentication. Never log frame contents.
 - User must have `Member` role or higher (close code 4401 = not logged in, 4403 = not a member)
 - Origin must match `DJANGO_ALLOWED_HOSTS`
 - Max 2000 chars/message, 30 messages/minute per connection

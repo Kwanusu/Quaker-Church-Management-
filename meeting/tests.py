@@ -2,7 +2,8 @@ import json
 from datetime import timedelta
 
 from asgiref.sync import async_to_sync
-from channels.testing import WebsocketCommunicator
+from channels.db import database_sync_to_async
+from meeting.socket_testing import AuthenticatedSocket
 from django.db import IntegrityError
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -243,10 +244,72 @@ class ChatConsumerTests(TransactionTestCase):
         church = church or self.church
         path = f'/ws/chat/{church.slug}/{room}/'
         if user is not None:
-            path += f'?token={AccessToken.for_user(user)}'
-        elif token:
-            path += f'?token={token}'
-        return WebsocketCommunicator(application, path, headers=[(b'origin', b'http://localhost:5173')])
+            token = AccessToken.for_user(user)
+        return AuthenticatedSocket(application, path, token, headers=[(b'origin', b'http://localhost:5173')])
+
+    async def test_membership_removed_before_post(self):
+        socket = self._connect(self.member)
+        self.assertTrue((await socket.connect())[0])
+        await Membership.objects.filter(user=self.member).adelete()
+        await socket.send_json_to({'message': 'must not persist'})
+        self.assertEqual((await socket.receive_output())['code'], 4403)
+        self.assertFalse(await Message.objects.filter(text='must not persist').aexists())
+        await socket.disconnect()
+
+    async def test_suspended_reader_cannot_receive_broadcast(self):
+        reader = self._connect(self.member)
+        writer_user = await database_sync_to_async(make_user)('writer', self.church, Role.MEMBER)
+        writer = self._connect(writer_user)
+        self.assertTrue((await reader.connect())[0])
+        self.assertTrue((await writer.connect())[0])
+        await User.objects.filter(pk=self.member.pk).aupdate(is_active=False)
+        await writer.send_json_to({'message': 'members only'})
+        self.assertEqual((await reader.receive_output())['code'], 4403)
+        self.assertEqual((await writer.receive_json_from())['text'], 'members only')
+        await reader.disconnect()
+        await writer.disconnect()
+
+    @override_settings(SOCKET_ACCESS_CHECK_SECONDS=0.1)
+    async def test_idle_socket_closes_when_church_suspended(self):
+        socket = self._connect(self.member)
+        self.assertTrue((await socket.connect())[0])
+        await Church.objects.filter(pk=self.church.pk).aupdate(is_active=False)
+        self.assertEqual((await socket.receive_output())['code'], 4403)
+        await socket.disconnect()
+
+    @override_settings(SOCKET_ACCESS_CHECK_SECONDS=0.1)
+    async def test_renewal_keeps_same_member_connected(self):
+        token = AccessToken.for_user(self.member)
+        token.set_exp(lifetime=timedelta(seconds=60))
+        socket = self._connect(token=token)
+        self.assertTrue((await socket.connect())[0])
+        self.assertEqual(await socket.receive_json_from(), {'type': 'renew'})
+        await socket.send_json_to({'action': 'authenticate', 'access': str(AccessToken.for_user(self.member))})
+        await socket.send_json_to({'message': 'renewed'})
+        self.assertEqual((await socket.receive_json_from())['text'], 'renewed')
+        await socket.disconnect()
+
+    @override_settings(SOCKET_ACCESS_CHECK_SECONDS=0.1)
+    async def test_renewal_cannot_switch_accounts(self):
+        token = AccessToken.for_user(self.member)
+        token.set_exp(lifetime=timedelta(seconds=60))
+        socket = self._connect(token=token)
+        self.assertTrue((await socket.connect())[0])
+        self.assertEqual(await socket.receive_json_from(), {'type': 'renew'})
+        await socket.send_json_to({'action': 'authenticate', 'access': str(AccessToken.for_user(self.outsider))})
+        self.assertEqual((await socket.receive_output())['code'], 4401)
+        await socket.disconnect()
+
+    async def test_demoted_clerk_cannot_start_broadcast(self):
+        await Membership.objects.filter(user=self.member).aupdate(role=Role.CLERK)
+        socket = AuthenticatedSocket(application, f'/ws/stream/{self.church.slug}/',
+                                     AccessToken.for_user(self.member), headers=[(b'origin', b'http://localhost:5173')])
+        self.assertTrue((await socket.connect())[0])
+        self.assertEqual((await socket.receive_json_from())['type'], 'ready')
+        await Membership.objects.filter(user=self.member).aupdate(role=Role.MEMBER)
+        await socket.send_json_to({'action': 'start'})
+        self.assertEqual((await socket.receive_output())['code'], 4403)
+        await socket.disconnect()
 
     def test_chat_flow(self):
         async def run():
@@ -285,8 +348,8 @@ class ChatConsumerTests(TransactionTestCase):
 
     def test_foreign_origin_rejected(self):
         async def run():
-            comm = WebsocketCommunicator(application, f'/ws/chat/{self.church.slug}/fellowship/'
-                                                      f'?token={AccessToken.for_user(self.member)}',
+            comm = AuthenticatedSocket(application, f'/ws/chat/{self.church.slug}/fellowship/',
+                                         AccessToken.for_user(self.member),
                                          headers=[(b'origin', b'https://evil.example')])
             self.assertFalse((await comm.connect())[0])
         async_to_sync(run)()

@@ -4,7 +4,7 @@ from datetime import timedelta
 from unittest import mock
 
 from asgiref.sync import async_to_sync
-from channels.testing import WebsocketCommunicator
+from meeting.socket_testing import AuthenticatedSocket
 from django.core import mail, signing
 from django.core.cache import cache
 from django.core.management import call_command
@@ -158,6 +158,9 @@ class PasswordTests(TestCase):
         self.assertEqual(ok.status_code, 200)
         self.assertIn('was changed', mail.outbox[-1].subject)
         self.assertEqual(APIClient().post('/api/v1/auth/password/reset/confirm/', body, format='json').status_code, 400)
+        old = APIClient()
+        old.credentials(HTTP_AUTHORIZATION='Bearer ' + login['access'])
+        self.assertEqual(old.get('/api/v1/auth/me/').status_code, 401)
         # old session's refresh token no longer works
         self.assertEqual(APIClient().post('/api/v1/auth/refresh/', {'refresh': login['refresh']}, format='json').status_code, 401)
         self.assertEqual(APIClient().post('/api/v1/auth/login/', {'username': 'grace', 'password': 'An0ther-long-pass'},
@@ -410,7 +413,7 @@ class ChatVerificationTests(TransactionTestCase):
         Membership.objects.create(user=u, church=church, role=Role.MEMBER)
 
         async def run():
-            comm = WebsocketCommunicator(application(), f'/ws/chat/{church.slug}/fellowship/?token={AccessToken.for_user(u)}',
+            comm = AuthenticatedSocket(application(), f'/ws/chat/{church.slug}/fellowship/', AccessToken.for_user(u),
                                          headers=[(b'origin', b'http://localhost:5173')])
             connected, code = await comm.connect()
             self.assertFalse(connected)

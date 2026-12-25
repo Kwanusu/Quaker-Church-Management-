@@ -3,8 +3,9 @@ import time
 from collections import deque
 
 from channels.db import database_sync_to_async
-from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
+
+from .middleware import AuthorizedSocket
 
 # Custom close codes (4000-4999 are reserved for applications).
 CLOSE_UNAUTHENTICATED = 4401
@@ -13,12 +14,12 @@ CLOSE_NOT_FOUND = 4404
 CLOSE_UNVERIFIED = 4412  # email address not yet confirmed
 
 
-class ChatConsumer(AsyncWebsocketConsumer):
+class ChatConsumer(AuthorizedSocket):
     """
-    Real-time chat for one room of one church: /ws/chat/<church>/<room>/?token=<jwt>
+    Real-time chat for one room of one church: /ws/chat/<church>/<room>/
 
     - Church rooms: Members (and above) of that church; department rooms: that
-      department's people and the Clerk. Checked once at connect.
+      department's people and the Clerk. Rechecked on each post and delivery.
     - Every message is saved, so history is available via the REST API.
     - Announcement rooms: only Clerks / Recording Clerks may post.
     - Message length cap and per-connection flood limit.
@@ -60,6 +61,14 @@ class ChatConsumer(AsyncWebsocketConsumer):
             self.joined = False
             await self.channel_layer.group_discard(self.group, self.channel_name)
 
+    async def authorized(self):
+        route = self.scope['url_route']['kwargs']
+        info = await self.load_room(route['church_slug'], route['room_slug'], self.user)
+        if not info or info[0] != self.room_id or not info[1] or not info[4]:
+            return False
+        self.can_post, self.leaders_only = info[2:4]
+        return True
+
     async def receive(self, text_data=None, bytes_data=None):
         if text_data is None:
             return await self.send_error('Only text frames are supported.')
@@ -70,9 +79,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if not isinstance(data, dict):
             return await self.send_error('Invalid message format.')
 
-        if not self.can_post:
-            return await self.send_error('Only the Clerk and Recording Clerk can post in this room.')
-
         text = str(data.get('message', '')).strip()
         if not text:
             return
@@ -82,6 +88,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if self.is_flooding():
             return await self.send_error('You are sending messages too quickly. Please wait a moment.')
 
+        if not await self.authorized():
+            return await self.close(CLOSE_FORBIDDEN)
+        if not self.can_post:
+            return await self.send_error('Only the Clerk and Recording Clerk can post in this room.')
         msg_id, ts = await self.save_message(text)
         await self.channel_layer.group_send(self.group, {
             'type': 'chat.message',
@@ -93,6 +103,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
         })
 
     async def chat_message(self, event):
+        if self.closed:
+            return
+        if time.time() >= self.scope['expires']:
+            return await self.close(CLOSE_UNAUTHENTICATED)
+        if not await self.authorized():
+            return await self.close(CLOSE_FORBIDDEN)
         await self.send(text_data=json.dumps({
             'event_type': 'message',
             'id': event['id'],
@@ -126,6 +142,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
         tenant = tenant_slug_from_scope(self.scope)
         if tenant is not None and tenant != church_slug:
             return None  # opened from another church's site
+        user = self.current_user()
+        if not user:
+            return None
         room = Room.objects.select_related('church', 'department').filter(
             church__slug=church_slug, church__is_active=True, slug=room_slug).first()
         if room is None:

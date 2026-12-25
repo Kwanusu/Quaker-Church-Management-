@@ -140,7 +140,7 @@ All standard data transmission formats default to strict application JSON output
 * `GET /api/schedule/` - Fetches calendar events and connection links.
 * `GET /api/query/active/` - Returns the designated active spiritual query of the current week.
 * `GET /api/songs/?search={query}` - Returns a subset array of matching songs filtered by number or string terms.
-* `WS /ws/chat/<room_name>/?token=<access_token>` - Real-time chat (Members and above).
+* `WS /ws/chat/<church>/<room>/` - Real-time chat (Members and above).
 
 ---
 

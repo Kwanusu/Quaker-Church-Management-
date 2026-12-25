@@ -2,7 +2,7 @@
 from datetime import date
 
 from asgiref.sync import async_to_sync
-from channels.testing import WebsocketCommunicator
+from meeting.socket_testing import AuthenticatedSocket
 from django.core import mail
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
@@ -147,10 +147,10 @@ class TenantWebSocketTests(TransactionTestCase):
             Membership.objects.create(user=self.user, church=church, role=Role.MEMBER)
 
     def connect(self, church, host):
-        path = f'/ws/chat/{church}/fellowship/?token={AccessToken.for_user(self.user)}'
+        path = f'/ws/chat/{church}/fellowship/'
         # The origin check reads ALLOWED_HOSTS when the app is imported, so use an origin it already allows;
         # the church is identified by the Host header.
-        return WebsocketCommunicator(application, path, headers=[(b'host', host.encode()), (b'origin', b'http://localhost:5173')])
+        return AuthenticatedSocket(application, path, AccessToken.for_user(self.user), headers=[(b'host', host.encode()), (b'origin', b'http://localhost:5173')])
 
     def test_a_church_site_cannot_open_another_churchs_chat(self):
         async def run():

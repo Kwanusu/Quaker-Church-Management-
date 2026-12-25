@@ -34,7 +34,7 @@ def api_root(request):
             'auth_password_reset': '/api/v1/auth/password/reset/',
             'auth_password_change': '/api/v1/auth/password/change/',
             'streaming': '/api/v1/churches/<slug>/streaming/',
-            'ws_chat': '/ws/chat/<church>/<room>/?token=<access_token>',
+            'ws_chat': '/ws/chat/<church>/<room>/',
             'health': '/health/',
             'docs': '/api/docs/swagger/',
         },

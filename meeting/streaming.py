@@ -22,10 +22,10 @@ import time
 from collections import deque
 
 from channels.db import database_sync_to_async
-from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 from django.utils import timezone
 
+from .middleware import AuthorizedSocket
 from .consumers import CLOSE_FORBIDDEN, CLOSE_NOT_FOUND, CLOSE_UNAUTHENTICATED, CLOSE_UNVERIFIED
 
 log = logging.getLogger(__name__)
@@ -157,9 +157,9 @@ def explain_failure(error):
     return error or 'The stream stopped unexpectedly.'
 
 
-class StreamConsumer(AsyncWebsocketConsumer):
+class StreamConsumer(AuthorizedSocket):
     """
-    /ws/stream/<church>/?token=<jwt> — the Clerk's studio.
+    /ws/stream/<church>/ — the Clerk's studio.
 
     Client → server:  {"action": "start", "event": <id|null>, "has_audio": true, "takeover": false}
                       binary WebM chunks (after "starting")
@@ -192,6 +192,23 @@ class StreamConsumer(AsyncWebsocketConsumer):
         await self.send_json({'type': 'ready', 'available': info['available'], 'reason': info['reason'],
                               'resolution': self.resolution, 'live_elsewhere': info['live_elsewhere']})
 
+    @database_sync_to_async
+    def authorized(self):
+        from accounts.services import is_verified
+        from churches.models import Church, Role
+        from churches.permissions import get_role
+
+        user = self.current_user()
+        church = Church.objects.filter(pk=self.church_id, is_active=True,
+                                       slug=self.scope['url_route']['kwargs']['church_slug']).first()
+        return bool(user and church and is_verified(user) and get_role(user, church) == Role.CLERK)
+
+    async def close(self, code=None, reason=None):
+        if self.relay:
+            self.relay.proc.kill()
+            await self.finish('ended', 'Studio authorization ended.', notify=False)
+        await super().close(code, reason)
+
     async def disconnect(self, code):
         if getattr(self, 'group', None):
             await self.channel_layer.group_discard(self.group, self.channel_name)
@@ -215,6 +232,8 @@ class StreamConsumer(AsyncWebsocketConsumer):
     async def start(self, msg):
         if self.relay:
             return await self.send_status('failed', 'Already streaming.')
+        if not await self.authorized():
+            return await self.close(CLOSE_FORBIDDEN)
         prep = await self.prepare(msg.get('event'), bool(msg.get('takeover')))
         if 'error' in prep:
             return await self.send_status('failed', prep['error'], live_elsewhere=prep.get('live_elsewhere', False))
