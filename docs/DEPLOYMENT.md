@@ -69,7 +69,7 @@ which church is meant from the `Origin` of the calling site, so the Worker doesn
    Cloudflare's free certificate covers `*.yourdomain.com` (one level), which is what church subdomains need.
 2. In the frontend repo, edit `wrangler.jsonc`: replace `yourdomain.com` (twice) with your domain, and commit.
 3. **Workers & Pages → Create → Import a repository** (Workers Builds), branch `prod`. Settings:
-   - Build command: `npm run build`
+   - Build command: `npm run build:release`
    - Deploy command: `npx wrangler deploy`
    - **Build variables** (baked into the site at build time; change one and rebuild):
 
@@ -88,6 +88,22 @@ which church is meant from the `Origin` of the calling site, so the Worker doesn
 To deploy from your own machine instead: `npm run deploy` (needs `npx wrangler login` once).
 
 ## 4. Check it works
+
+Coordinate the frontend and API releases during a quiet period with no active broadcasts.
+Existing tokens issued before password revocation checks were enabled may require a fresh login.
+The new socket protocol requires an authentication frame within five seconds of opening.
+Old clients using query parameters or Django sessions must reload and sign in. Keep request query
+strings and socket payloads out of logs. Verify a long broadcast across token renewal, then
+remove the Clerk role and confirm the relay stops. Idle connections recheck access every 15 seconds.
+
+Before promoting either repository, require the respective GitHub checks on pull requests to
+`prod`. Set frontend repository variables `VITE_API_URL` and `VITE_TENANT_BASE_DOMAIN` to match
+Cloudflare. The release check intentionally rejects the sample domain. Use HTTPS origins without
+paths or trailing slashes for the API, frontend and CORS settings. Docker enables production checks
+automatically. For other production runtimes set `DJANGO_PRODUCTION=true` and `DJANGO_DEBUG=false`.
+Set distinct random Django and field encryption keys of at least 32 characters each. Back up existing
+keys before any rotation. Run `python manage.py check --deploy` with the real environment in staging.
+These checks validate configuration, not connectivity or successful delivery.
 
 - `https://<api>/health/` answers `ok`.
 - Open `https://yourdomain.com`, register, and confirm the email arrives with the logo and a working link.

@@ -1,21 +1,34 @@
+# Backend runtime and tests. Docker and CI use Python 3.13.
+# Install with python -m pip install -r requirements.txt
+
+# Django, REST API and documentation
 Django>=6.0.3,<6.1
 djangorestframework>=3.16,<3.19
 djangorestframework-simplejwt>=5.5.1,<6
 django-cors-headers>=4.9,<5
+drf-spectacular>=0.28,<0.31
+python-dotenv>=1.0,<2
+tzdata>=2024.1  # Africa/Nairobi on hosts without a system time zone database
+
+# ASGI, WebSockets and Redis
+asgiref>=3.9.1,<4
 channels>=4.3,<5
 channels-redis>=4.3,<5
 daphne>=4.2,<5
 redis>=5.2,<9
-python-dotenv>=1.0,<2
-Pillow>=10.4,<13  # church logo uploads
-drf-spectacular>=0.28,<0.31
-google-auth>=2.30,<3   # verifies Google sign-in tokens
-requests>=2.32,<3
-cryptography>=43   # encrypts church stream keys at rest
-openpyxl>=3.1,<4   # Excel (.xlsx) hymn imports
-# PostgreSQL driver (only needed when DATABASE_URL/DB_ENGINE points at Postgres).
-# 2.9.9 had no wheels for Python 3.13+/3.14 and failed to install.
+
+# PostgreSQL, static files and S3-compatible media storage
 psycopg2-binary>=2.9.11,<3
-dj-database-url>=2.2,<4   # DATABASE_URL (Supabase / Render / any Postgres)
-whitenoise>=6.7,<7        # serves the admin and API-docs static files
-django-storages[s3]>=1.14,<2   # uploaded files in S3-compatible storage (Supabase Storage)
+dj-database-url>=2.2,<4
+whitenoise>=6.7,<7
+django-storages[s3]>=1.14,<2
+
+# Google sign-in, stream key encryption, images and Excel imports
+google-auth>=2.30,<3
+requests>=2.32,<3
+cryptography>=43
+Pillow>=10.4,<13
+openpyxl>=3.1,<4
+
+# External services and binaries are installed separately:
+# PostgreSQL, Redis and FFmpeg (browser broadcasting).

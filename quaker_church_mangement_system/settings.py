@@ -35,7 +35,18 @@ def env_list(name, default=''):
 # ---------------------------------------------------------------------------
 # Core security
 # ---------------------------------------------------------------------------
-DEBUG = env_bool('DJANGO_DEBUG', True)
+PRODUCTION = env_bool('DJANGO_PRODUCTION') or bool(os.getenv('RENDER_EXTERNAL_HOSTNAME'))
+DEBUG = env_bool('DJANGO_DEBUG', not PRODUCTION)
+
+if PRODUCTION or not DEBUG:
+    import sys
+    from .production import configuration_errors
+
+    # Only the static asset build can run without live service configuration.
+    if sys.argv[1:2] != ['collectstatic']:
+        errors = configuration_errors(os.environ, DEBUG)
+        if errors:
+            raise ImproperlyConfigured('Invalid production settings: ' + ', '.join(errors))
 
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
@@ -292,6 +303,7 @@ CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', ','.join(CORS_ALLOWED_OR
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'CHECK_REVOKE_TOKEN': True,  # reject already-issued tokens after a password change
     'ROTATE_REFRESH_TOKENS': True,
     # Requires `rest_framework_simplejwt.token_blacklist` (installed above);
     # without it rotated refresh tokens stayed valid forever.
