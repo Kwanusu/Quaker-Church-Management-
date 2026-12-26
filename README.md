@@ -1,153 +1,134 @@
-Here is a clean, comprehensive, and professional `README.md` file custom-tailored for your Quaker Meeting Portal ecosystem. It details the unique values of the project, architecture layout, technical setup instructions, and RBAC governance configuration.
+# Friends Church API
 
----
+The Django backend for the [Friends Church website](https://github.com/Kwanusu/Quaker-Church-Management-System). Each meeting keeps its own membership register, departments, worship calendar and conversations. All meetings share the King James Bible and *Nyimbo Za Injili*.
 
-# 🕊️ Friends Portal: Quaker Meeting Ecosystem
+One person can be Clerk at one church and a member at another. The API checks their role against the church in the request. Django REST Framework serves the HTTP API, and Django Channels handles fellowship chat and the Clerk's live studio.
 
-An open-source, simplified, and highly modern church management system and virtual meetinghouse built explicitly around the **Quaker Faith and Practice**. This ecosystem facilitates hybrid unprogrammed/programmed worship, communal spiritual reflection, real-time engagement, and archival compliance using a decoupled **React** (Frontend) and **Django REST Framework** (Backend) architecture.
+[Local setup](#local-setup) · [First church](#set-up-a-church) · [API](#api-reference) · [Tests](#testing) · [Deployment](docs/DEPLOYMENT.md)
 
----
+## Local setup
 
-## ✨ Features Checklist
+Use Python 3.13 to match the [Docker image](Dockerfile) and [CI workflow](.github/workflows/checks.yml). Run the commands from the directory containing `manage.py`. A fresh checkout can run with SQLite, an in-memory channel layer and email printed to the terminal.
 
-* **🔒 Auth & Contextual RBAC:** Secure token-based validation mapping to traditional Quaker roles (*Clerk, Recording Clerk, Member, Attender*).
-* **⚡ Real-Time In-App Chat:** High-performance, concurrent group interaction built on top of asynchronous WebSockets.
-* **🛡️ System-Wide Throttling:** Multi-tier rate limiting (*Anon, User, Burst scopes*) protecting standard REST endpoints and sockets from spam or DDoS attacks.
-* **🎥 Unified Live Streams & Radio:** Native adaptive bitrate HLS (.m3u8) audio and video players built for hybrid worship or local continuous broadcasts.
-* **📖 Reading & Song Accompaniment:** Live external Scripture query API integrations side-by-side with localized database-backed electronic hymnals.
+**Windows PowerShell**
 
----
-
-## 🏗️ System Architecture
-
-```
-                  ┌────────────────────────────────────────┐
-                  │          React Client (Vite)           │
-                  └────┬─────────────────┬──────────────┬──┘
-                       │                 │              │
-                 HTTP Requests      WebSockets     Video Stream
-              (Auth, RBAC, Radio)     (Chat)      (Live HLS/M3U8)
-                       │                 │              │
-                       ▼                 ▼              ▼
-             ┌──────────────────┐ ┌────────────┐ ┌──────────────┐
-             │   Django REST    │ │   Django   │ │ External CDN │
-             │ Framework (HTTP) │ │  Channels  │ │  (AWS/Mux/  │
-             └─────────┬────────┘ └─────┬──────┘ │  Owncast)   │
-                       │                │        └──────────────┘
-                       ▼                ▼
-             ┌─────────────────────────────────┐
-             │       PostgreSQL & Redis        │
-             └─────────────────────────────────┘
-
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
----
+**macOS or Linux**
 
-## 🗂️ Project Repository Structure
-
-```text
-friends-portal/
-├── backend/                   # Django REST Framework Root
-│   ├── core/                  # Project configuration settings, routing pipelines
-│   ├── meeting/               # Main application app logic
-│   │   ├── consumers.py       # Asynchronous WebSockets chat routing logic
-│   │   ├── models.py          # Relational Database Schemas (Query, Schedule, Song)
-│   │   ├── permissions.py     # Custom RBAC rules matching Quaker Governance
-│   │   └── views.py           # Controller actions and throttling implementations
-│   └── manage.py
-└── frontend/                  # React Frontend (Vite engine layout template)
-    ├── src/
-    │   ├── components/
-    │   │   ├── BibleReader.jsx   # Client-side API Scripture engine parser
-    │   │   ├── Chat.jsx          # Live reactive state-driven message center
-    │   │   ├── SongBook.jsx      # Numeric Hymnal index matching custom files
-    │   │   └── StreamPlayer.jsx  # Native HTML5 engine audio & video wrapper
-    │   ├── App.jsx            # Layout coordinator
-    │   └── main.jsx
-    └── package.json
-
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+test -f .env || cp .env.example .env
 ```
 
----
+If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `python` below. If you already have a working environment, use its interpreter.
 
-## 🛠️ Local Installation & Development Setup
+Before migrating, check the database settings in [`.env.example`](.env.example) against your local `.env` and shell. **`DATABASE_URL` takes precedence over `POSTGRES_DB`.** Leave both unset for a local `db.sqlite3`. An existing environment may point to a hosted database.
 
-### Prerequisite Environment Assets
-
-Ensure you have **Python 3.11+**, **Node.js (v18+)**, and a running **Redis** server instance locally on your developer system.
-
-### 1. Backend Service Configuration (Django)
-
-Navigate to your backend workspace directory, activate a virtual execution environment, and initialize your system Dependencies:
-
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows use: venv\Scripts\activate
-
-# Install Core Libraries
-pip install -r requirements.txt
-
-# Apply Database Schemas & Seed System
+```sh
+python -m pip install -r requirements.txt
+python manage.py check
 python manage.py migrate
-python manage.py createsuperuser          # the system admin (Django admin at /admin/)
-python manage.py platform add-admin --email someone@example.org   # a platform admin (in-app dashboard)
-
-# Fire up Django Local Server Engine
-python manage.py runserver 8000
-
+python manage.py runserver 127.0.0.1:8000
 ```
 
-> ⚠️ **Important Redis Requirement:** Ensure your local Redis instance is active on port `6379` to allow Django Channels to manage the WebSocket message cache memory backbone.
+Open [the health check](http://127.0.0.1:8000/health/) and [the API browser](http://127.0.0.1:8000/api/docs/swagger/). On a fresh database, the directory is empty. You can already browse [66 Bible books](http://127.0.0.1:8000/api/v1/bible/kjv/books/) and [215 hymns](http://127.0.0.1:8000/api/v1/hymnal/songs/). The hymn endpoint returns a paginated list.
 
-### 2. Frontend Interface Configuration (React)
+## Set up a church
 
-Open a new system terminal window to initialize and launch your UI components:
+1. Start the [web client](https://github.com/Kwanusu/Quaker-Church-Management-System#local-setup) in a second terminal.
+2. In a shell with the backend environment active, create a local reviewer with `python manage.py platform add-admin --email reviewer@example.org --set-password`.
+3. Submit a [church request](http://localhost:5173/request-onboarding) using a different email address for the first Clerk.
+4. Sign in as the reviewer, open the [admin dashboard](http://localhost:5173/admin-dashboard) and approve the request.
+5. Open the invitation in a separate browser profile. With `EMAIL_HOST` empty, the development server prints the link in its terminal. Accept it as the Clerk, add worship times and publish the church.
 
-```bash
-cd frontend
-npm create vite@latest . -- --template react
-npm install
-npm install react-player
+A church in setup is visible to its members. Anonymous requests return `404` until publication. To test this boundary, open the same church URL in the Clerk's browser and a signed-out window.
 
-# Spin up Vite local server process
-npm run dev
-```
+### Access and responsibilities
 
-Your UI should now be reachable locally at `http://localhost:5173`.
+| Role | Scope |
+| --- | --- |
+| Visitor | Published churches, public schedules and queries, Bible and hymnal |
+| Attender | A church affiliation. Department membership can grant access to that department's room. |
+| Member | Church fellowship rooms, subject to email verification and room permissions |
+| Recording Clerk | Membership work, church-owned hymn books and songs, and announcements |
+| Clerk | Church settings, departments, worship, weekly queries, publication and live studio |
+| Platform administrator | Onboarding and account support across churches through the website dashboard |
+| System administrator | Django administration at `/admin/`, including management of platform administrators |
 
----
+Use `python manage.py createsuperuser` for Django administration. See [platform administration](docs/PLATFORM_ADMINS.md) and [members and departments](docs/MEMBERS_AND_DEPARTMENTS.md) for delegation and account management.
 
-## 🔐 Quaker Role-Based Access Control (RBAC) Specification
+## API reference
 
-The portal utilizes granular checking logic matching traditional Quaker organizational structures:
+[OpenAPI schema](http://127.0.0.1:8000/api/schema/) · [Swagger UI](http://127.0.0.1:8000/api/docs/swagger/) · [ReDoc](http://127.0.0.1:8000/api/docs/redoc/)
 
-| Security Group | Permissions Profile | Portal Access Level |
+The following paths are relative to `/api/v1/`. Replace `{slug}` with a church's subdomain label. Protected HTTP requests use `Authorization: Bearer <access-token>`.
+
+| Method | Path | Purpose |
 | --- | --- | --- |
-| **Clerk** | Global Admin / Full Database CRUD | Can adjust structural meeting models, ban users, update legal schedules |
-| **Recording Clerk** | Write & Update on specific endpoints | Allowed to upload/save approved corporate Meeting Minutes & Hymnal items |
-| **Member** | Authenticated Read & Write Socket channels | Accesses streaming content, reads internal archives, and posts live chat |
-| **Attender** | Unauthenticated Read Only | Public access to worship notifications, open bible reader, public index items |
+| GET | `churches/` | Search the published directory with `?q=` |
+| GET | `churches/{slug}/` | Church details and the caller's role |
+| GET | `churches/{slug}/schedules/upcoming/` | Worship and events in progress or coming up |
+| GET | `churches/{slug}/queries/active/` | The current query. An empty response is valid. |
+| GET | `hymnal/songs/?search=23` | Search the public collection by number or text |
+| GET | `churches/{slug}/songs/` | Church-owned songs, global hymns and enabled catalog books |
+| GET | `bible/kjv/books/` | Book names, slugs and chapter counts |
+| POST | `onboarding/requests/` | Request a church site |
+| POST | `auth/login/`, `auth/refresh/`, `auth/logout/` | Obtain, rotate and revoke session credentials |
 
----
+### WebSockets
 
-## 📡 API Reference Endpoint Cheat Sheet
+Connect to `/ws/chat/{church}/{room}/` for messages or `/ws/stream/{church}/` for the Clerk's studio. Use WSS in production. The browser origin must be allowed by the server.
 
-All standard data transmission formats default to strict application JSON outputs:
+Send the following JSON as the first frame within five seconds. Keep tokens out of URLs and logs.
 
-* `POST /api/v1/auth/login/` - Obtain JWT access + refresh tokens (response includes the user's role).
-* `POST /api/v1/auth/refresh/`, `POST /api/v1/auth/logout/`, `GET /api/v1/auth/me/`
-* `GET /api/schedule/` - Fetches calendar events and connection links.
-* `GET /api/query/active/` - Returns the designated active spiritual query of the current week.
-* `GET /api/songs/?search={query}` - Returns a subset array of matching songs filtered by number or string terms.
-* `WS /ws/chat/<church>/<room>/` - Real-time chat (Members and above).
+```json
+{"action": "authenticate", "access": "<access-token>"}
+```
 
----
+Wait for `{"type":"authenticated"}`. When the server sends `{"type":"renew"}`, obtain a fresh access token for the same account and repeat the authentication frame. The studio also sends a `ready` event with its availability. See [socket authentication](meeting/middleware.py), [chat](meeting/consumers.py) and [streaming](meeting/streaming.py).
 
-## 📜 License & Community Contribution Standard
+## Data and maintenance
 
-This project is open-source under the **MIT License**.
+The [Bible migration](bible/migrations/0002_load_kjv.py) and [hymnal migration](meeting/migrations/0014_global_hymnal.py) load the bundled collections. Changing the database connection does not transfer church records, uploaded files or local edits. Back up the source and verify the destination before switching environments.
 
-In alignment with the **Quaker Peace Testimony**, we ask that all contributors interact respectfully, maintain transparent codebase standards, and ensure that enhancements preserve digital accessibility for all seekers regardless of their tech literacy or visual/auditory needs.
+| Command | When to run it |
+| --- | --- |
+| `python manage.py load_bible` | Load the bundled KJV if absent |
+| `python manage.py import_hymns --restore-missing` | Fill missing hymn numbers while preserving existing lyrics |
+| `python manage.py import_hymns --help` | Review options before importing another book. The standard import updates matching numbers. |
+| `python manage.py send_worship_reminders` | Schedule hourly to send reminders for published worship within the next 24 hours |
+| `python manage.py flushexpiredtokens` | Periodically remove expired JWT records |
 
-*For issues, bug reports, or to register your local meetinghouse infrastructure, please create a structural pull request or draft a GitHub tracker ticket.*
+## Testing
+
+Use a development database. Django creates a separate test database, so a PostgreSQL test role needs permission to create one.
+
+```sh
+python manage.py makemigrations --check --dry-run
+python manage.py test --noinput
+```
+
+For a change to church visibility or shared content, start with `python manage.py test churches.test_tenancy onboarding.tests meeting.test_catalog`. Include a second church in permission tests. A successful request from the owner alone cannot demonstrate isolation.
+
+## Deployment
+
+The [deployment guide](docs/DEPLOYMENT.md) covers the Render API, Redis, Supabase PostgreSQL and Storage, and the Cloudflare frontend. The [Render blueprint](render.yaml) tracks `prod`. The [startup script](start.sh) applies migrations before starting Daphne.
+
+- Check [production validation](quaker_church_mangement_system/production.py) and run `python manage.py check --deploy` with the target environment. Use distinct Django and field encryption keys. Retain the field key when restoring encrypted stream credentials.
+- Set the frontend URL and allowed origins to the actual website. Match `TENANT_BASE_DOMAIN` with the frontend's `VITE_TENANT_BASE_DOMAIN`.
+- Configure Redis for shared chat delivery across workers. Browser broadcasting requires FFmpeg. See [email, Google sign-in and streaming](docs/SETUP_EMAIL_GOOGLE_STREAMING.md).
+- Verify `/health/`, a Clerk invitation, an uploaded image and a chat exchange from two browsers. The health endpoint checks the database and configured Redis connection. Email, storage and video need separate checks.
+
+## Contributing
+
+Include the affected church role, reproduction steps and test coverage in the pull request. For API changes, describe the client impact and migration order. Remove member details, invitation links, tokens and stream keys from examples and logs.
+
+## License
+
+MIT License.
