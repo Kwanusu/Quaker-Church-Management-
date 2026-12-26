@@ -12,6 +12,8 @@ from churches.views import (
 )
 
 from .views import (
+    GlobalHymnBookViewSet,
+    GlobalSongViewSet,
     HymnBookViewSet,
     MessageDeleteViewSet,
     QueryViewSet,
@@ -32,6 +34,8 @@ class PublicRouter(DefaultRouter):
 CHURCH = r'churches/(?P<church_slug>[-\w]+)'
 
 router = PublicRouter()
+router.register('hymnal/hymnbooks', GlobalHymnBookViewSet, basename='global-hymnbook')
+router.register('hymnal/songs', GlobalSongViewSet, basename='global-song')
 router.register(r'churches', ChurchViewSet, basename='church')
 router.register(CHURCH + r'/members', MemberViewSet, basename='church-member')
 router.register(CHURCH + r'/departments', DepartmentViewSet, basename='church-department')

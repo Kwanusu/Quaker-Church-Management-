@@ -31,6 +31,7 @@ class HymnBook(models.Model):
     """
     church = models.ForeignKey(Church, on_delete=models.CASCADE, related_name='hymn_books', null=True, blank=True,
                                help_text='Leave empty for a shared catalog book available to every church.')
+    is_global = models.BooleanField(default=False, help_text='Always visible on the platform and in every church.')
     title = models.CharField(max_length=150)
     language = models.CharField(max_length=40, blank=True, default='English')
     description = models.TextField(blank=True)
@@ -40,6 +41,7 @@ class HymnBook(models.Model):
     class Meta:
         ordering = ['position', 'title']
         constraints = [
+            models.CheckConstraint(condition=Q(is_global=False) | Q(church__isnull=True), name='global_book_has_no_church'),
             models.UniqueConstraint(fields=['church', 'title'], name='unique_book_title_per_church'),
             models.UniqueConstraint(fields=['title'], condition=Q(church__isnull=True), name='unique_catalog_book_title'),
         ]
@@ -71,9 +73,9 @@ class CatalogSubscription(models.Model):
 
 
 def hymn_books_for(church):
-    """Every hymn book a church can read: its own, plus the catalog books it has switched on."""
+    """Include global books even without a subscription. Keep private books church-scoped."""
     shared = CatalogSubscription.objects.filter(church=church).values('book_id')
-    return HymnBook.objects.filter(Q(church=church) | Q(pk__in=shared))
+    return HymnBook.objects.filter(Q(church=church) | Q(church__isnull=True, is_global=True) | Q(church__isnull=True, pk__in=shared))
 
 
 class Song(models.Model):

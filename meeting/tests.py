@@ -54,7 +54,7 @@ class ChurchScopeTests(TestCase):
         Song.objects.create(book=self.b.hymn_books.first(), number=1, title='Amazing Grace', lyrics='x')
 
     def test_songs_are_per_church(self):
-        titles = [s['title'] for s in client_for().get(f'/api/v1/churches/{self.a.slug}/songs/').data['results']]
+        titles = [s['title'] for s in client_for().get(f'/api/v1/churches/{self.a.slug}/songs/').data['results'] if not s['shared']]
         self.assertEqual(titles, ['Simple Gifts'])
 
     def test_clerk_of_one_church_cannot_write_to_another(self):
@@ -98,7 +98,7 @@ class HymnBookTests(TestCase):
         dup = c.post(f'{self.url}/songs/', {'book': hymnal.id, 'number': 1, 'title': 'Dup', 'lyrics': 'x'}, format='json')
         self.assertEqual(dup.status_code, 400)
         books = client_for().get(f'{self.url}/hymnbooks/').data
-        self.assertEqual({b['title']: b['song_count'] for b in books}, {'Hymnal': 1, 'Nyimbo za Injili': 1})
+        self.assertEqual({b['title']: b['song_count'] for b in books if not b['shared']}, {'Hymnal': 1, 'Nyimbo za Injili': 1})
         self.assertEqual(client_for().get(f'{self.url}/songs/?book={hymnal.id}').data['count'], 1)
 
     def test_list_omits_lyrics_detail_has_them(self):

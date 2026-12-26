@@ -11,7 +11,8 @@ class HymnBookSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = HymnBook
-        fields = ['id', 'title', 'language', 'description', 'position', 'song_count', 'shared']
+        fields = ['id', 'title', 'language', 'description', 'position', 'song_count', 'shared', 'is_global']
+        read_only_fields = ['is_global']
 
     def validate_title(self, title):
         qs = HymnBook.objects.filter(church=self.context['church'], title__iexact=title)

@@ -50,7 +50,7 @@ Do the steps in this order; each one produces a value the next needs.
    ```bash
    python manage.py createsuperuser                      # system admin (Django admin at /admin/)
    python manage.py platform add-admin --email you@example.org --first-name You
-   python manage.py import_hymns                         # optional: the shared Nyimbo Za Injili catalog
+   python manage.py import_hymns --restore-missing       # optional repair only, migration 0014 seeds the global hymnal
    python manage.py load_bible                           # optional: Bible text, if you use it
    ```
 

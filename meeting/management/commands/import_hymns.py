@@ -4,6 +4,7 @@ Load a hymnal from a JSON file into the shared catalog, where every church can u
     python manage.py import_hymns                        # bundled Nyimbo Za Injili -> shared catalog, on for every church
     python manage.py import_hymns --absorb-copies        # also fold in per-church copies made before the catalog existed
     python manage.py import_hymns --no-subscribe         # add to the catalog without switching it on anywhere
+    python manage.py import_hymns --restore-missing      # preserve edits and existing book subscriptions
     python manage.py import_hymns file.json --book "Other Book" --language Swahili
     python manage.py import_hymns --church friends-church   # a private copy for ONE church instead of the catalog
 
@@ -26,13 +27,15 @@ def _fields(h):
     return {'title': h['title'], 'english_title': h.get('english_title') or '', 'lyrics': h['content'], 'song_type': 'hymn'}
 
 
-def upsert_songs(book, hymns):
+def upsert_songs(book, hymns, *, restore_missing=False):
     """Create or update `hymns` in `book`. Returns (added, updated)."""
     existing = {s.number: s for s in book.songs.all()}
     create, update = [], []
     for h in hymns:
         song = existing.get(h['number'])
         if song:
+            if restore_missing:
+                continue
             for k, v in _fields(h).items():
                 setattr(song, k, v)
             update.append(song)
@@ -58,10 +61,15 @@ class Command(BaseCommand):
         parser.add_argument('--book', default='Nyimbo Za Injili')
         parser.add_argument('--language', default='Swahili')
         parser.add_argument('--no-subscribe', action='store_true', help='Do not switch the book on for every church')
+        parser.add_argument('--restore-missing', action='store_true',
+                            help='Fill missing shared hymn numbers only. Enable for all churches only if creating the book.')
         parser.add_argument('--absorb-copies', action='store_true',
                             help='Delete per-church copies identical to the catalog book; keep (and report) edited ones')
 
     def handle(self, *args, **opts):
+        restore = opts['restore_missing']
+        if restore and (opts['church'] or opts['absorb_copies']):
+            raise CommandError('--restore-missing cannot be combined with --church or --absorb-copies.')
         try:
             hymns = json.loads(Path(opts['file']).read_text(encoding='utf-8'))
         except (OSError, ValueError) as exc:
@@ -78,14 +86,22 @@ class Command(BaseCommand):
             return
 
         with transaction.atomic():
-            book, _ = HymnBook.objects.get_or_create(church=None, title=opts['book'], defaults={'language': opts['language']})
-            added, updated = upsert_songs(book, hymns)
+            book, created = HymnBook.objects.get_or_create(church=None, title=opts['book'], defaults={'language': opts['language']})
+            added, updated = upsert_songs(book, hymns, restore_missing=restore)
             self.stdout.write(self.style.SUCCESS(f'Shared catalog "{book.title}" — {added} added, {updated} updated'))
 
-            if not opts['no_subscribe']:
+            if not book.is_global and not opts['no_subscribe'] and (created or not restore):
                 new = [CatalogSubscription(church=c, book=book) for c in Church.objects.exclude(catalog_subscriptions__book=book)]
                 CatalogSubscription.objects.bulk_create(new)
                 self.stdout.write(f'Switched on for {len(new)} church(es)')
+
+            if book.is_global:
+                self.stdout.write(f'{book.songs.count()} songs. Global book available to every church.')
+            elif restore:
+                enabled = CatalogSubscription.objects.filter(book=book).count()
+                self.stdout.write(f'{book.songs.count()} songs. Enabled for {enabled} of {Church.objects.count()} churches.')
+                if not created:
+                    self.stdout.write('Existing church settings preserved. Check Shared hymn books in Manage.')
 
             if opts['absorb_copies']:
                 for copy in HymnBook.objects.filter(church__isnull=False, title=opts['book']).select_related('church'):

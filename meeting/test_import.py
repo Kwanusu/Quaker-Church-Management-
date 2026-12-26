@@ -56,23 +56,23 @@ class ImportTests(TestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertTrue(r.data['dry_run'])
         self.assertEqual(r.data['summary'], {'new': 3, 'replace': 0, 'skip': 0, 'error': 0})
-        self.assertEqual(Song.objects.count(), 0)
+        self.assertEqual(self.book.songs.count(), 0)
         self.assertNotIn('lyrics', r.data['rows'][0])
         r = self.post(file=upload('nyimbo.csv', CSV), dry_run='false')
         self.assertEqual(r.data['result'], {'created': 3, 'replaced': 0, 'skipped': 0})
         s1 = Song.objects.get(book=self.book, number=1)
         self.assertEqual((s1.title, s1.song_type), ('Wimbo wa Mfano Kwanza', 'hymn'))
         self.assertIn('\n\nKiitikio', s1.lyrics)  # verse breaks kept
-        self.assertEqual(Song.objects.get(number=3).song_type, 'poem')
+        self.assertEqual(self.book.songs.get(number=3).song_type, 'poem')
 
     def test_duplicates_skip_or_replace(self):
         Song.objects.create(book=self.book, number=2, title='Old', lyrics='old words')
         skip = self.post(file=upload('n.csv', CSV), dry_run='false')
         self.assertEqual(skip.data['result'], {'created': 2, 'replaced': 0, 'skipped': 1})
-        self.assertEqual(Song.objects.get(number=2).title, 'Old')
+        self.assertEqual(self.book.songs.get(number=2).title, 'Old')
         rep = self.post(file=upload('n.csv', CSV), dry_run='false', mode='replace')
         self.assertEqual(rep.data['result']['replaced'], 3)
-        self.assertEqual(Song.objects.get(number=2).title, 'Wimbo wa Mfano Pili')
+        self.assertEqual(self.book.songs.get(number=2).title, 'Wimbo wa Mfano Pili')
 
     def test_errors_block_import_and_are_explained(self):
         bad = ('number,title,lyrics,type\n'
@@ -91,7 +91,7 @@ class ImportTests(TestCase):
         self.assertIn('Words are missing', msgs[6])
         self.assertIn('Type must be', msgs[7])
         self.assertEqual(self.post(file=upload('bad.csv', bad), dry_run='false').status_code, 400)
-        self.assertEqual(Song.objects.count(), 0)  # all-or-nothing
+        self.assertEqual(self.book.songs.count(), 0)  # all-or-nothing
 
     def test_missing_columns_message(self):
         r = self.post(file=upload('x.csv', 'a,b\n1,2\n'))
@@ -110,22 +110,22 @@ class ImportTests(TestCase):
                       dry_run='false')
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data['result']['created'], 2)
-        self.assertEqual(Song.objects.get(number=11).title, 'Float Number')
+        self.assertEqual(self.book.songs.get(number=11).title, 'Float Number')
         self.assertEqual(self.post(file=upload('old.xls', b'\xd0\xcf\x11\xe0')).status_code, 400)
 
     def test_cp1252_and_semicolon_csv(self):
         data = 'number;title;lyrics\n1;Caf\xe9 Song;Words here\n'.encode('cp1252')
         r = self.post(file=upload('excel.csv', data), dry_run='false')
         self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(Song.objects.get(number=1).title, 'Café Song')
+        self.assertEqual(self.book.songs.get(number=1).title, 'Café Song')
 
     def test_pasted_text(self):
         r = self.c.post(self.url, {'text': TEXT, 'dry_run': False}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
-        one = Song.objects.get(number=1)
+        one = self.book.songs.get(number=1)
         self.assertEqual((one.title, one.author), ('Sample Song One', 'Example Writer'))
         self.assertEqual(one.lyrics, 'First verse line\nsecond line\n\nChorus: example')
-        self.assertEqual(Song.objects.get(number=2).lyrics, 'Only verse')
+        self.assertEqual(self.book.songs.get(number=2).lyrics, 'Only verse')
         with self.assertRaises(ImportFormatError):
             parse_text('words before any number\n1. Title\nx')
 

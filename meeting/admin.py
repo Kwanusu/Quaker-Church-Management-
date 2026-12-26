@@ -20,7 +20,7 @@ class SongInline(admin.TabularInline):
 @admin.register(HymnBook)
 class HymnBookAdmin(admin.ModelAdmin):
     """Leave Church empty to make a shared catalog book that churches can switch on."""
-    list_display = ('title', 'church', 'language', 'position')
+    list_display = ('title', 'church', 'language', 'position', 'is_global')
     list_filter = ('church', 'language')
     search_fields = ('title',)
     inlines = [SongInline]

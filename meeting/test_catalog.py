@@ -31,8 +31,36 @@ def client_for(user=None):
     return c
 
 
+class GlobalHymnalTests(TestCase):
+    def test_global_hymns_without_subscriptions(self):
+        book = HymnBook.objects.get(is_global=True, title='Nyimbo Za Injili')
+        self.assertEqual(book.songs.count(), 215)
+        output = StringIO()
+        call_command('import_hymns', '--restore-missing', stdout=output)
+        self.assertIn('Global book available to every church', output.getvalue())
+        song = book.songs.first()
+        church = Church.objects.create(name='Kaimosi', slug='kaimosi')
+        private = HymnBook.objects.create(church=church, title='Local')
+        other = HymnBook.objects.create(title='Optional')
+        client = client_for()
+        for hidden in (private, other):
+            row = Song.objects.create(book=hidden, number=1, title='Other', lyrics='private')
+            self.assertEqual(client.get(f'/api/v1/hymnal/songs/{row.pk}/').status_code, 404)
+        for prefix in ('/api/v1/hymnal', '/api/v1/churches/kaimosi'):
+            self.assertEqual(client.get(f'{prefix}/songs/', {'book': book.pk}).data['count'], 215)
+            self.assertEqual(client.get(f'{prefix}/songs/{song.pk}/').data['lyrics'], song.lyrics)
+        self.assertEqual([b['id'] for b in client.get('/api/v1/hymnal/hymnbooks/').data], [book.pk])
+        clerk = person('clerk')
+        Membership.objects.create(user=clerk, church=church, role=Role.CLERK)
+        leader = client_for(clerk)
+        self.assertEqual(leader.post(f'/api/v1/churches/kaimosi/hymnbooks/{book.pk}/disable/').status_code, 403)
+        self.assertEqual(leader.delete(f'/api/v1/hymnal/songs/{song.pk}/').status_code, 405)
+
+
 class CatalogTests(TestCase):
     def setUp(self):
+        # Exercise optional catalogs independently of the bundled global hymnal.
+        HymnBook.objects.filter(is_global=True).delete()
         self.catalog = HymnBook.objects.create(church=None, title='Nyimbo Za Injili', language='Swahili')
         for n, title in [(1, 'Mungu Wetu'), (2, 'Yesu Ananipenda')]:
             Song.objects.create(book=self.catalog, number=n, title=title, lyrics=f'words of {title}')
@@ -118,6 +146,7 @@ class CatalogTests(TestCase):
 
 class ImportCommandTests(TestCase):
     def setUp(self):
+        HymnBook.objects.filter(is_global=True).delete()
         self.hymns = [{'number': 1, 'title': 'Mungu Wetu', 'english_title': 'Our God', 'content': 'line one'},
                       {'number': 2, 'title': 'Yesu', 'english_title': '', 'content': 'line two'}]
         self.file = Path(tempfile.mkdtemp()) / 'h.json'
@@ -145,6 +174,23 @@ class ImportCommandTests(TestCase):
         self.assertIn('0 added, 2 updated', out)
         self.assertEqual(Song.objects.get(book__church=None, number=1).lyrics, 'corrected')
         self.assertEqual(CatalogSubscription.objects.count(), 2)  # not duplicated
+
+    def test_restore_bundled_hymns_preserves_edits_and_opt_out(self):
+        call_command('import_hymns', '--restore-missing', stdout=StringIO())
+        book = HymnBook.objects.get(church=None, title='Nyimbo Za Injili')
+        self.assertEqual(book.songs.count(), 215)
+        self.assertEqual(CatalogSubscription.objects.filter(book=book).count(), 2)
+        first, second = list(book.songs.order_by('number')[:2])
+        book.songs.filter(pk=first.pk).update(lyrics='local correction')
+        second.delete()
+        CatalogSubscription.objects.filter(book=book, church=self.b).delete()
+        out = StringIO()
+        call_command('import_hymns', '--restore-missing', stdout=out)
+        self.assertIn('1 added, 0 updated', out.getvalue())
+        self.assertEqual(book.songs.count(), 215)
+        first.refresh_from_db()
+        self.assertEqual(first.lyrics, 'local correction')
+        self.assertFalse(CatalogSubscription.objects.filter(book=book, church=self.b).exists())
 
     def test_no_subscribe(self):
         self.run_import('--no-subscribe')

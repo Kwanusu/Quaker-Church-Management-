@@ -9,7 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.pagination import CursorPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.permissions import IsEmailVerified
@@ -71,7 +71,7 @@ def _choice_param(request, name, choices):
 # ---------------------------------------------------------------------------
 # Hymn books & songs
 # ---------------------------------------------------------------------------
-SHARED_READ_ONLY = 'This is a shared hymn book kept by the platform. Churches can switch it on or off, not edit it.'
+SHARED_READ_ONLY = 'This is a shared hymn book kept by the platform. Only the platform can edit it.'
 
 
 def _own_book_only(book):
@@ -81,7 +81,7 @@ def _own_book_only(book):
 
 class HymnBookViewSet(ChurchScopedMixin, viewsets.ModelViewSet):
     """
-    A church's hymn books (public): its own, plus the shared catalog books it has switched on (`shared: true`).
+    A church's hymn books (public): its own, plus global and enabled catalog books (`shared: true`).
     Leaders add, rename and remove their own books, and switch catalog books on or off.
     """
     serializer_class = HymnBookSerializer
@@ -113,7 +113,7 @@ class HymnBookViewSet(ChurchScopedMixin, viewsets.ModelViewSet):
         church = self.get_church()
         on = set(CatalogSubscription.objects.filter(church=church).values_list('book_id', flat=True))
         books = HymnBook.objects.filter(church__isnull=True).annotate(song_count=Count('songs'))
-        return Response([{**HymnBookSerializer(b).data, 'enabled': b.id in on} for b in books])
+        return Response([{**HymnBookSerializer(b).data, 'enabled': b.is_global or b.id in on} for b in books])
 
     def _catalog_book(self, pk):
         return get_object_or_404(HymnBook, pk=pk, church__isnull=True)
@@ -129,6 +129,8 @@ class HymnBookViewSet(ChurchScopedMixin, viewsets.ModelViewSet):
     def disable(self, request, church_slug=None, pk=None):
         """Switch a shared hymn book off for this church (the book itself is untouched)."""
         book = self._catalog_book(pk)
+        if book.is_global:
+            raise PermissionDenied('This hymn book is available to every church.')
         CatalogSubscription.objects.filter(church=self.get_church(), book=book).delete()
         return Response({'id': book.id, 'title': book.title, 'enabled': False})
 
@@ -161,15 +163,12 @@ class HymnBookViewSet(ChurchScopedMixin, viewsets.ModelViewSet):
         })
 
 
-class SongViewSet(ChurchScopedMixin, viewsets.ModelViewSet):
-    """Songs in a church's hymn books. Filters: ?book=, ?search= (number, title, English title, author, words), ?type=, ?number_min=, ?number_max="""
-    write_permission = IsChurchLeader
-
+class SongSearchMixin:
     def get_serializer_class(self):
         return SongListSerializer if self.action == 'list' else SongSerializer
 
     def get_queryset(self):
-        qs = Song.objects.filter(book__in=hymn_books_for(self.get_church())).select_related('book')
+        qs = self.visible_songs().select_related('book')
         params = self.request.query_params
 
         book = _int_param(self.request, 'book')
@@ -195,6 +194,27 @@ class SongViewSet(ChurchScopedMixin, viewsets.ModelViewSet):
         if number_max is not None:
             qs = qs.filter(number__lte=number_max)
         return qs
+
+
+class GlobalHymnBookViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AllowAny]
+    serializer_class = HymnBookSerializer
+    pagination_class = None
+    queryset = HymnBook.objects.filter(church__isnull=True, is_global=True).annotate(song_count=Count('songs'))
+
+
+class GlobalSongViewSet(SongSearchMixin, viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AllowAny]
+
+    def visible_songs(self):
+        return Song.objects.filter(book__church__isnull=True, book__is_global=True)
+
+
+class SongViewSet(SongSearchMixin, ChurchScopedMixin, viewsets.ModelViewSet):
+    write_permission = IsChurchLeader
+
+    def visible_songs(self):
+        return Song.objects.filter(book__in=hymn_books_for(self.get_church()))
 
     def perform_update(self, serializer):
         _own_book_only(serializer.instance.book)
