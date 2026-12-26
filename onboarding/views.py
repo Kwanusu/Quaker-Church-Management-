@@ -110,6 +110,8 @@ def invitation_accept(request, token):
             refresh = RefreshToken.for_user(user)
             tokens = {'access': str(refresh.access_token), 'refresh': str(refresh)}
         services.accept(inv, user)
+    except services.InvitationPasswordError as exc:
+        raise ValidationError({'password': [str(exc)]}) from None
     except OnboardingError as exc:
         raise _fail(exc) from None
     inv.church.refresh_from_db()

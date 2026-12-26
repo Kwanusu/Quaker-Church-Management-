@@ -391,6 +391,9 @@ if not DEBUG:
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
-    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'formatters': {'safe': {'()': 'core.logging.ConsoleFormatter'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'safe'}},
+    # Django's default console handler would also print every propagated development request.
+    'loggers': {'django': {'handlers': ['console'], 'level': 'INFO', 'propagate': False}},
     'root': {'handlers': ['console'], 'level': os.getenv('DJANGO_LOG_LEVEL', 'INFO')},
 }

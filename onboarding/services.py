@@ -31,6 +31,10 @@ User = get_user_model()
 INVITE_SALT = 'onboarding.invitation'
 
 
+class InvitationPasswordError(Exception):
+    pass
+
+
 class OnboardingError(Exception):
     """A rule of the workflow was broken; the message is safe to show to the person."""
 
@@ -169,7 +173,7 @@ def create_account(invitation, *, first_name, last_name, password):
     try:
         validate_password(password, user=candidate)
     except DjangoValidationError as exc:
-        raise OnboardingError(' '.join(exc.messages)) from None
+        raise InvitationPasswordError(' '.join(exc.messages)) from None
     user = User.objects.create_user(username=unique_username(invitation.email), email=invitation.email,
                                     password=password, first_name=first_name, last_name=last_name)
     mark_verified(user)

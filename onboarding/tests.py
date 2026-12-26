@@ -152,6 +152,7 @@ class OnboardingFlowTests(TestCase):
         self.assertEqual((info['email'], info['has_account'], info['church']['slug']), ('grace@example.com', False, 'kaimosi-fc'))
         weak = APIClient().post(f'{self.api}invitations/{token}/accept/', {'first_name': 'Grace', 'password': 'password'}, format='json')
         self.assertEqual(weak.status_code, 400)
+        self.assertIn('password', weak.data)
         missing = APIClient().post(f'{self.api}invitations/{token}/accept/', {}, format='json')
         self.assertEqual(missing.status_code, 400)
         r = APIClient().post(f'{self.api}invitations/{token}/accept/',
@@ -218,8 +219,14 @@ class OnboardingFlowTests(TestCase):
         # During setup: invisible to the public and the directory, open to its Clerk
         self.assertEqual(APIClient().get('/api/v1/churches/kaimosi-fc/').status_code, 404)
         self.assertEqual(client_for(clerk).get('/api/v1/churches/kaimosi-fc/').data['status'], 'setup')
-        self.assertEqual(client_for(clerk).get('/api/v1/churches/kaimosi-fc/songs/').status_code, 200)
-        self.assertEqual(APIClient().get('/api/v1/churches/kaimosi-fc/songs/').status_code, 404)
+        signed_in = APIClient()
+        signed_in.credentials(HTTP_AUTHORIZATION='Bearer ' + r.data['access'])
+        for resource in ('songs/?page=1', 'songs/?type=hymn&page=1', 'hymnbooks/', 'queries/',
+                         'queries/active/', 'schedules/upcoming/'):
+            with self.subTest(resource=resource):
+                path = f'/api/v1/churches/kaimosi-fc/{resource}'
+                self.assertEqual(signed_in.get(path).status_code, 200)
+                self.assertEqual(APIClient().get(path).status_code, 404)
         slugs = lambda c: [x['slug'] for x in c.get('/api/v1/churches/').data['results']]  # noqa: E731
         self.assertNotIn('kaimosi-fc', slugs(client_for(clerk)))
         # Only the Clerk publishes
